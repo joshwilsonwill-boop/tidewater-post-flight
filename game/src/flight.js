@@ -25,7 +25,7 @@ export function newSortieState(sortie) {
     ringsHit: 0, centreHits: 0, parcelsDropped: 0, parcelBonus: 0,
     time: 0, message: '', messageTimer: 0, messageKind: 'info',
     parcels: [], landingGrade: '', landingNote: '', crashReason: '',
-    windGust: 0, finished: false,
+    windGust: 0, finished: false, scrapeTimer: 0,
   };
 }
 
@@ -41,6 +41,7 @@ export function stepFlight(G, input, dt) {
   const st = G.state;
   st.time += dt;
   if (st.messageTimer > 0) st.messageTimer -= dt;
+  if (st.scrapeTimer > 0) st.scrapeTimer -= dt;
   if (st.comboTimer > 0) {
     st.comboTimer -= dt;
     if (st.comboTimer <= 0) st.combo = 0;
@@ -52,25 +53,26 @@ export function stepFlight(G, input, dt) {
 
   // Pitch and roll ease toward the pilot's ask; the plane has inertia.
   const pitchAsk = clamp(input.pitch, -1, 1) * 0.38;
-  const rollAsk = clamp(input.roll, -1, 1) * 0.95;
+  const rollAsk = clamp(input.roll, -1, 1) * 0.86;
   p.pitch = lerp(p.pitch, pitchAsk, 1 - Math.exp(-dt * 2.6));
   p.roll = lerp(p.roll, rollAsk, 1 - Math.exp(-dt * 3.2));
 
   // Airspeed: engine pulls toward a throttle speed, gravity trades with pitch.
   const targetSpeed = 20 + enginePower * 58;
-  p.speed += (targetSpeed - p.speed) * dt * 0.35;
+  // Drag grows with speed, so acceleration is brisk low and lazy high.
+  p.speed += (targetSpeed - p.speed) * dt * (0.5 - clamp(p.speed / 220, 0, 0.24));
   p.speed -= Math.sin(p.pitch) * 26 * dt;
   p.speed = clamp(p.speed, 8, 96);
 
   // Stall: too slow with the nose high, lift goes and the nose drops.
-  p.stalled = p.speed < 27 && p.pitch > 0.08;
+  p.stalled = p.speed < 28 && p.pitch > -0.05;
   if (p.stalled) {
     p.pitch = lerp(p.pitch, -0.34, dt * 1.8);
     if (st.messageTimer <= 0) say(st, 'STALL - nose down, add throttle', 'warn', 1.2);
   }
 
   // Bank turns the plane; a slow plane turns sluggishly.
-  p.heading += Math.sin(p.roll) * 0.62 * dt * clamp(52 / Math.max(p.speed, 20), 0.55, 1.5);
+  p.heading += Math.sin(p.roll) * 0.52 * dt * clamp(52 / Math.max(p.speed, 20), 0.55, 1.5);
 
   // Wind: a steady crosswind plus gusts on the harder sorties.
   st.windGust = Math.sin(st.time * 0.7) * 0.6 + Math.sin(st.time * 1.9) * 0.4;
@@ -80,12 +82,15 @@ export function stepFlight(G, input, dt) {
   const prev = { x: p.x, y: p.y, alt: p.alt };
   const vx = Math.sin(p.heading) * p.speed * Math.cos(p.pitch) + windX;
   const vyGround = Math.cos(p.heading) * p.speed * Math.cos(p.pitch) + windY;
-  const sink = p.stalled ? 13 : 2.2;
-  p.vy = Math.sin(p.pitch) * p.speed - sink + (p.speed - 34) * 0.045;
+  // Lift roughly balances weight at cruise, so hands-off flight holds
+  // altitude instead of climbing; slow flight sinks, fast flight floats.
+  const lift = p.stalled ? -11 : clamp((p.speed - 34) * 0.11, -2.6, 2.4);
+  p.vy = Math.sin(p.pitch) * p.speed - 2.3 + lift;
+  if (p.alt > 540) p.vy -= (p.alt - 540) * 0.06; // soft ceiling, no hard stop
   p.x += vx * dt;
   p.y += vyGround * dt;
   p.alt += p.vy * dt;
-  p.alt = Math.min(p.alt, 620);
+  p.alt = Math.min(p.alt, 640);
   p.propAngle += dt * (6 + enginePower * 46);
   p.shake = Math.max(0, p.shake - dt * 2.2);
 
@@ -218,7 +223,17 @@ function checkGroundContact(G) {
   const p = G.plane;
   const st = G.state;
   if (st.phase === 'landed' || st.phase === 'crashed') return;
-  const ground = terrainHeight(G.world, p.x, p.y);
+  let ground = terrainHeight(G.world, p.x, p.y);
+  // Houses and the lighthouse are solid: their roofs are the ground there.
+  for (const h of G.world.houses) {
+    if (Math.abs(h.x - p.x) < h.w * 0.62 && Math.abs(h.y - p.y) < h.w * 0.62) {
+      ground = Math.max(ground, terrainHeight(G.world, h.x, h.y) + h.h + h.h * 0.5);
+    }
+  }
+  const lh = G.world.lighthouse;
+  if (Math.hypot(lh.x - p.x, lh.y - p.y) < 17) {
+    ground = Math.max(ground, terrainHeight(G.world, lh.x, lh.y) + lh.h);
+  }
   if (p.alt > ground + 2.5) return;
 
   const onStrip = isOnRunway(G.world, p.x, p.y);
@@ -234,7 +249,9 @@ function checkGroundContact(G) {
     crash(G, ground > 3 ? 'You flew into the island.' : 'You hit the water hard.');
     return;
   }
-  // A scrape: hull pays, the plane bounces back into the air.
+  // A scrape: hull pays once per contact, the plane bounces back up.
+  if (st.scrapeTimer > 0) { p.alt = ground + 7; return; }
+  st.scrapeTimer = 1.4;
   const damage = ground > 3 ? 11 : 6;
   p.hull = Math.max(0, p.hull - damage);
   p.alt = ground + 9;

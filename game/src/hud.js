@@ -409,8 +409,8 @@ function drawMessage(ctx, G) {
   const colour = st.messageKind === 'good' ? '#7df0ae' : st.messageKind === 'warn' ? '#ffb09a' : '#ffe9bd';
   ctx.font = `800 25px ${FONT}`;
   const w = ctx.measureText(st.message).width + 52;
-  panel(ctx, VIEW.w / 2 - w / 2, 146, w, 46, 23, 'rgba(16,26,40,0.8)');
-  text(ctx, st.message, VIEW.w / 2, 178, 25, colour, 'center', 800);
+  panel(ctx, VIEW.w / 2 - w / 2, 196, w, 46, 23, 'rgba(16,26,40,0.8)');
+  text(ctx, st.message, VIEW.w / 2, 228, 25, colour, 'center', 800);
 }
 
 function drawStallWarning(ctx, G) {

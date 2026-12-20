@@ -12,8 +12,11 @@ import { applyShot } from './shots.js';
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
-canvas.width = VIEW.w;
-canvas.height = VIEW.h;
+// Crisp on hiDPI screens, same 1280x720 logical frame everywhere.
+const dpr = Math.min(window.devicePixelRatio || 1, 2);
+canvas.width = VIEW.w * dpr;
+canvas.height = VIEW.h * dpr;
+ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
 const G = {
   mode: 'title',
@@ -30,6 +33,7 @@ const G = {
   planeScale: 1,
   shotMode: false,
   cam: null,
+  camSmooth: { horizon: null, roll: 0, planeY: 452, scale: 1 },
 };
 
 // Fresh world, plane and score for one sortie.
@@ -130,17 +134,24 @@ function frame(now) {
   last = now;
   for (const action of input.takeActions()) handleAction(action);
 
-  if (G.mode === 'title') {
-    stepTitle(dt);
+  if (G.mode === 'title' || G.mode === 'paused' || G.mode === 'results') {
+    // Engine and wind fall silent outside flight, pause included.
     G.audio.update(0, 0, false);
+    if (G.mode === 'title') stepTitle(dt);
   } else if (G.mode === 'flying') {
     stepFlight(G, input.flightAsk(), dt);
     for (const cloud of G.world.clouds) cloud.x += cloud.drift * dt;
-    // Camera pulls back a touch at low speed so the strip stays visible.
-    G.planeScale = Math.max(0.9, Math.min(1.04, 0.84 + G.plane.speed / 320));
-    // On final approach the camera sits higher so the strip stays in view.
-    G.planeScreenY = G.state.phase === 'approach' ? 500 : 452;
-    if (G.state.phase === 'approach') G.planeScale *= 0.92;
+    // Camera eases toward its targets: no jumps when approach starts,
+    // no jitter from raw pitch and roll. Lag is the smoothness.
+    const cs = G.camSmooth;
+    const k = 1 - Math.exp(-dt * 3.2);
+    let targetScale = Math.max(0.9, Math.min(1.04, 0.84 + G.plane.speed / 320));
+    const targetY = G.state.phase === 'approach' ? 500 : 452;
+    if (G.state.phase === 'approach') targetScale *= 0.92;
+    cs.planeY += (targetY - cs.planeY) * k;
+    cs.scale += (targetScale - cs.scale) * k;
+    G.planeScreenY = cs.planeY;
+    G.planeScale = cs.scale;
     G.audio.update(G.plane.throttle, G.plane.speed, true);
     if (G.state.finished) {
       G.mode = 'results';
@@ -159,6 +170,8 @@ if (shot >= 1 && shot <= 4) {
   if (shot !== 4) {
     G.planeScale = Math.max(0.9, Math.min(1.04, 0.84 + G.plane.speed / 320));
     if (G.state.phase === 'approach') { G.planeScreenY = 500; G.planeScale *= 0.92; }
+    G.camSmooth.planeY = G.planeScreenY;
+    G.camSmooth.scale = G.planeScale;
   }
   draw();
   window.__shotReady = true;

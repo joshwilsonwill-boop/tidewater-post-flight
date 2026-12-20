@@ -60,30 +60,54 @@ function scatterPalms(rng, island, count) {
 
 function buildVillage(rng, island) {
   const houses = [];
+  // Reject candidates that would overlap a neighbour: a planned village,
+  // not houses poured onto the same plot.
+  const clear = (x, y, w) => houses.every((h) => Math.hypot(h.x - x, h.y - y) > (h.w + w) * 0.78 + 10);
+  const add = (x, y) => {
+    const w = 23 + rng() * 11;
+    if (!clear(x, y, w)) return;
+    houses.push({
+      x, y, w,
+      h: 15 + rng() * 9,
+      lit: rng() > 0.35,
+      tone: rng(),
+      roofTone: rng(),
+      chimney: rng() > 0.45,
+      doorSide: rng() > 0.5 ? 1 : -1,
+    });
+  };
   // Two loose streets curving around the harbour bay on the west shore.
-  for (let i = 0; i < 26; i++) {
+  for (let i = 0; i < 40 && houses.length < 24; i++) {
     const row = i % 2;
     const t = Math.floor(i / 2) / 12;
     const a = -2.25 + t * 1.9;
     const d = 0.52 + row * 0.2 + rng() * 0.05;
-    houses.push({
-      x: island.x + Math.cos(a) * island.rx * d + (rng() - 0.5) * 26,
-      y: island.y + Math.sin(a) * island.ry * d + (rng() - 0.5) * 26,
-      w: 30 + rng() * 16,
-      h: 20 + rng() * 14,
-      lit: rng() > 0.35,
-      tone: rng(),
-    });
+    add(
+      island.x + Math.cos(a) * island.rx * d + (rng() - 0.5) * 22,
+      island.y + Math.sin(a) * island.ry * d + (rng() - 0.5) * 22,
+    );
   }
-  // A few houses inland near the drop zone.
-  for (let i = 0; i < 8; i++) {
-    houses.push({
-      x: DROP_ZONE.x + (rng() - 0.5) * 260,
-      y: DROP_ZONE.y + (rng() - 0.5) * 200,
-      w: 30 + rng() * 14, h: 20 + rng() * 12, lit: rng() > 0.3, tone: rng(),
-    });
+  // A few houses inland near the drop zone, clear of the target circle.
+  for (let i = 0; i < 24 && houses.length < 32; i++) {
+    const x = DROP_ZONE.x + (rng() - 0.5) * 300;
+    const y = DROP_ZONE.y + (rng() - 0.5) * 230;
+    if (Math.hypot(x - DROP_ZONE.x, y - DROP_ZONE.y) < 55) continue;
+    add(x, y);
   }
   return houses;
+}
+
+// The harbour street the shore houses front onto, for the road ribbon.
+function villageRoad(island) {
+  const pts = [];
+  for (let i = 0; i <= 24; i++) {
+    const a = -2.3 + (i / 24) * 2.0;
+    pts.push({
+      x: island.x + Math.cos(a) * island.rx * 0.62,
+      y: island.y + Math.sin(a) * island.ry * 0.62,
+    });
+  }
+  return pts;
 }
 
 function buildBoats(rng) {
@@ -145,6 +169,7 @@ export function buildWorld(sortie, seed = 20261220) {
 
   return {
     islands, distant: DISTANT_TABLE, palms, houses, boats, lighthouse,
+    road: villageRoad(harbour),
     rings, clouds, birds, glitter,
     dropZone: { ...DROP_ZONE },
     runway: { ...RUNWAY },
