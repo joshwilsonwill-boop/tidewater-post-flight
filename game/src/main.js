@@ -29,11 +29,11 @@ const G = {
   muted: false,
   showPlane: true,
   planeScreenX: VIEW.w / 2,
-  planeScreenY: 452,
+  planeScreenY: 498,
   planeScale: 1,
   shotMode: false,
   cam: null,
-  camSmooth: { horizon: null, roll: 0, planeY: 452, scale: 1 },
+  camSmooth: { horizon: null, roll: 0, planeY: 498, scale: 1 },
 };
 
 // Fresh world, plane and score for one sortie.
@@ -45,7 +45,7 @@ function resetSortie(game, index) {
   game.state = newSortieState(sortie);
   game.palette = PALETTES[sortie.palette];
   game.planeScreenX = VIEW.w / 2;
-  game.planeScreenY = 452;
+  game.planeScreenY = 498;
   game.planeScale = 1;
   game.showPlane = true;
 }
@@ -146,7 +146,7 @@ function frame(now) {
     const cs = G.camSmooth;
     const k = 1 - Math.exp(-dt * 3.2);
     let targetScale = Math.max(0.9, Math.min(1.04, 0.84 + G.plane.speed / 320));
-    const targetY = G.state.phase === 'approach' ? 500 : 452;
+    const targetY = G.state.phase === 'approach' ? 545 : 498;
     if (G.state.phase === 'approach') targetScale *= 0.92;
     cs.planeY += (targetY - cs.planeY) * k;
     cs.scale += (targetScale - cs.scale) * k;
@@ -169,7 +169,7 @@ if (shot >= 1 && shot <= 4) {
   applyShot(G, shot, resetSortie);
   if (shot !== 4) {
     G.planeScale = Math.max(0.9, Math.min(1.04, 0.84 + G.plane.speed / 320));
-    if (G.state.phase === 'approach') { G.planeScreenY = 500; G.planeScale *= 0.92; }
+    if (G.state.phase === 'approach') { G.planeScreenY = 545; G.planeScale *= 0.92; }
     G.camSmooth.planeY = G.planeScreenY;
     G.camSmooth.scale = G.planeScale;
   }

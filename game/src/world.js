@@ -123,6 +123,78 @@ function buildBoats(rng) {
   return boats;
 }
 
+
+// Coastal town density: a downtown cluster plus low blocks on the harbour
+// island, laid on a loose street grid so it reads as a planned town.
+function buildCity(rng, island) {
+  const buildings = [];
+  const streets = [];
+  // East-west avenues and north-south streets across the town flat.
+  for (let i = 0; i < 5; i++) {
+    const y = island.y - 150 + i * 72;
+    streets.push([{ x: island.x - 300, y }, { x: island.x + 300, y: y + (i % 2 ? 14 : -10) }]);
+  }
+  for (let i = 0; i < 6; i++) {
+    const x = island.x - 275 + i * 108;
+    streets.push([{ x, y: island.y - 185 }, { x: x + (i % 2 ? -16 : 12), y: island.y + 185 }]);
+  }
+  for (let gx = 0; gx < 11; gx++) {
+    for (let gy = 0; gy < 7; gy++) {
+      const x = island.x - 300 + gx * 58 + (rng() - 0.5) * 16;
+      const y = island.y - 168 + gy * 54 + (rng() - 0.5) * 14;
+      const dx = (x - island.x) / island.rx;
+      const dy = (y - island.y) / island.ry;
+      if (dx * dx + dy * dy > 0.72) continue;
+      if (Math.hypot(x - DROP_ZONE.x, y - DROP_ZONE.y) < 95) continue;
+      if (rng() < 0.22) continue; // gaps: yards, parking, palms
+      // Taller near the downtown core west of the drop zone.
+      const core = Math.max(0, 1 - Math.hypot(x - (island.x - 90), y - (island.y + 10)) / 330);
+      buildings.push({
+        x, y,
+        w: 26 + rng() * 20,
+        h: 16 + rng() * 22 + core * core * (46 + rng() * 52),
+        tone: rng(), lit: rng(),
+        tower: core > 0.55 && rng() > 0.45,
+      });
+    }
+  }
+  return { buildings, streets };
+}
+
+// Cars cruise the town streets and the harbour road; position is a pure
+// function of time in the renderer, so no per-frame state lives here.
+function buildCars(rng) {
+  const colours = ['#e8e8ec', '#c22e2e', '#2456c8', '#f2b01e', '#20242c', '#7ac74f', '#e86aa8', '#18a8b8'];
+  const cars = [];
+  for (let i = 0; i < 30; i++) {
+    cars.push({
+      street: Math.floor(rng() * 11), // 0-10 town streets, 11 = harbour road
+      offset: rng(), speed: 0.008 + rng() * 0.014,
+      dir: rng() > 0.5 ? 1 : -1, lane: rng() > 0.5 ? 4 : -4,
+      colour: colours[Math.floor(rng() * colours.length)],
+    });
+  }
+  return cars;
+}
+
+// Broadleaf tree clusters scattered over every island for ground texture.
+function scatterTrees(rng, islands) {
+  const trees = [];
+  for (const island of islands) {
+    const count = island.kind === 'village' ? 46 : 70;
+    for (let i = 0; i < count; i++) {
+      const a = rng() * Math.PI * 2;
+      const d = Math.sqrt(rng()) * 0.82;
+      trees.push({
+        x: island.x + Math.cos(a) * island.rx * d,
+        y: island.y + Math.sin(a) * island.ry * d,
+        size: 9 + rng() * 10, tone: rng(),
+      });
+    }
+  }
+  return trees;
+}
+
 // Build the whole world for one sortie: terrain plus its ring route.
 export function buildWorld(sortie, seed = 20261220) {
   const rng = makeRng(seed);
@@ -134,6 +206,9 @@ export function buildWorld(sortie, seed = 20261220) {
   }
   const harbour = islands.find((i) => i.kind === 'village');
   const houses = buildVillage(rng, harbour);
+  const city = buildCity(rng, harbour);
+  const cars = buildCars(rng);
+  const trees = scatterTrees(rng, islands);
   const boats = buildBoats(rng);
   const lighthouse = { x: -700, y: -470, h: 74 };
 
@@ -169,6 +244,8 @@ export function buildWorld(sortie, seed = 20261220) {
 
   return {
     islands, distant: DISTANT_TABLE, palms, houses, boats, lighthouse,
+    buildings: city.buildings, streets: city.streets, cars, trees,
+    tower: { x: harbour.x - 96, y: harbour.y + 118, h: 96 },
     road: villageRoad(harbour),
     rings, clouds, birds, glitter,
     dropZone: { ...DROP_ZONE },

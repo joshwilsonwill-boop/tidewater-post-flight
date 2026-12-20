@@ -1,7 +1,6 @@
-// HUD and screens: lit instrument strip with round gauges, big ALT / SPD /
-// HDG readouts, compass ribbon, minimap, mission banner, score and combo,
-// objective arrow, glide-slope diamond, and the title / pause / crash /
-// results screens.
+// HUD and screens: clean open-world layout, circular rotating minimap,
+// cash-style score, location card, objective arrow, glide-slope diamond,
+// and the title / pause / crash / results screens.
 
 import { CONTROLS, SORTIES, VIEW } from './config.js';
 import { glideError, letterGrade, objective } from './flight.js';
@@ -26,307 +25,198 @@ function text(ctx, str, x, y, size, colour = '#ffffff', align = 'left', weight =
   ctx.fillText(str, x, y);
 }
 
-// One round brass-rimmed gauge with ticks, needle and a lit face.
-function gauge(ctx, cx, cy, r, label, valueText, frac, danger = false) {
-  const rim = ctx.createRadialGradient(cx - r * 0.4, cy - r * 0.4, r * 0.2, cx, cy, r);
-  rim.addColorStop(0, '#e8c884');
-  rim.addColorStop(0.75, '#a87f3e');
-  rim.addColorStop(1, '#6e5226');
-  ctx.beginPath();
-  ctx.arc(cx, cy, r, 0, Math.PI * 2);
-  ctx.fillStyle = rim;
-  ctx.fill();
-  ctx.beginPath();
-  ctx.arc(cx, cy, r * 0.86, 0, Math.PI * 2);
-  const face = ctx.createRadialGradient(cx, cy - r * 0.3, r * 0.1, cx, cy, r * 0.9);
-  face.addColorStop(0, '#2c3e55');
-  face.addColorStop(1, '#101c2c');
-  ctx.fillStyle = face;
-  ctx.fill();
-  // Ticks from -225 degrees to 45 degrees (270 degree sweep).
-  for (let i = 0; i <= 10; i++) {
-    const a = Math.PI * 0.75 + (i / 10) * Math.PI * 1.5;
-    const major = i % 5 === 0;
-    ctx.strokeStyle = danger && i <= 2 ? '#ff5a4e' : 'rgba(255,240,210,0.9)';
-    ctx.lineWidth = major ? 2.6 : 1.4;
-    ctx.beginPath();
-    ctx.moveTo(cx + Math.cos(a) * r * 0.68, cy + Math.sin(a) * r * 0.68);
-    ctx.lineTo(cx + Math.cos(a) * r * 0.8, cy + Math.sin(a) * r * 0.8);
-    ctx.stroke();
-  }
-  const na = Math.PI * 0.75 + clamp(frac, 0, 1) * Math.PI * 1.5;
-  ctx.strokeStyle = danger ? '#ff5a4e' : '#ffc21f';
-  ctx.lineWidth = 3.4;
-  ctx.beginPath();
-  ctx.moveTo(cx - Math.cos(na) * r * 0.16, cy - Math.sin(na) * r * 0.16);
-  ctx.lineTo(cx + Math.cos(na) * r * 0.66, cy + Math.sin(na) * r * 0.66);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.arc(cx, cy, r * 0.11, 0, Math.PI * 2);
-  ctx.fillStyle = '#e8c884';
-  ctx.fill();
-  text(ctx, label, cx, cy + r * 0.46, r * 0.27, '#ffd98c', 'center', 800);
-  text(ctx, valueText, cx, cy + r * 0.72, r * 0.3, '#ffffff', 'center', 800);
+// Clean open-world HUD: slim compass, objective top-left, cash-style
+// score top-right, circular rotating minimap bottom-left with fuel and
+// hull arcs, location card bottom-right. No instrument strip: the scene
+// owns the frame.
+function shadowText(ctx, str, x, y, size, colour = '#ffffff', align = 'left', weight = 700) {
+  ctx.font = `${weight} ${size}px ${FONT}`;
+  ctx.textAlign = align;
+  ctx.fillStyle = 'rgba(8,18,30,0.72)';
+  ctx.fillText(str, x + 2, y + 2);
+  ctx.fillStyle = colour;
+  ctx.fillText(str, x, y);
 }
 
-// Heading dial gauge: the card rotates under a fixed lubber line.
-function compassGauge(ctx, cx, cy, r, headingDeg) {
-  const rim = ctx.createRadialGradient(cx - r * 0.4, cy - r * 0.4, r * 0.2, cx, cy, r);
-  rim.addColorStop(0, '#e8c884');
-  rim.addColorStop(1, '#6e5226');
-  ctx.beginPath();
-  ctx.arc(cx, cy, r, 0, Math.PI * 2);
-  ctx.fillStyle = rim;
-  ctx.fill();
-  ctx.beginPath();
-  ctx.arc(cx, cy, r * 0.86, 0, Math.PI * 2);
-  ctx.fillStyle = '#14243a';
-  ctx.fill();
-  const points = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
-  for (let i = 0; i < 8; i++) {
-    const a = (i * 45 - headingDeg - 90) * (Math.PI / 180);
-    const x = cx + Math.cos(a) * r * 0.6;
-    const y = cy + Math.sin(a) * r * 0.6;
-    text(ctx, points[i], x, y + r * 0.11, points[i].length === 1 ? r * 0.34 : r * 0.24,
-      points[i] === 'N' ? '#ff7a5e' : '#ffe9bd', 'center', 800);
-  }
-  // Fixed aircraft symbol and lubber line.
-  ctx.strokeStyle = '#ffc21f';
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.moveTo(cx, cy - r * 0.84);
-  ctx.lineTo(cx, cy - r * 0.66);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.moveTo(cx - r * 0.3, cy + r * 0.12);
-  ctx.lineTo(cx + r * 0.3, cy + r * 0.12);
-  ctx.moveTo(cx, cy - r * 0.3);
-  ctx.lineTo(cx, cy + r * 0.34);
-  ctx.stroke();
-}
-
-function drawInstrumentStrip(ctx, G) {
-  const p = G.plane;
-  const y = 598;
-  const grad = ctx.createLinearGradient(0, y, 0, VIEW.h);
-  grad.addColorStop(0, 'rgba(38,30,24,0.94)');
-  grad.addColorStop(0.12, 'rgba(24,20,17,0.96)');
-  grad.addColorStop(1, 'rgba(12,11,10,0.98)');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, y, VIEW.w, VIEW.h - y);
-  ctx.fillStyle = '#c9a45c';
-  ctx.fillRect(0, y, VIEW.w, 3);
-  // Rivets along the brass rail.
-  ctx.fillStyle = '#8a6c34';
-  for (let x = 26; x < VIEW.w; x += 64) {
-    ctx.beginPath();
-    ctx.arc(x, y + 10, 3, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  const knots = Math.round(p.speed * 1.94);
-  const headingDeg = ((p.heading * 180) / Math.PI % 360 + 360) % 360;
-  const cy = y + 64;
-  gauge(ctx, 92, cy, 46, 'SPD KT', String(knots), knots / 190);
-  gauge(ctx, 212, cy, 46, 'ALT M', String(Math.max(0, Math.round(p.alt))), p.alt / 620);
-  compassGauge(ctx, 332, cy, 46, headingDeg);
-  gauge(ctx, 452, cy, 46, 'FUEL', `${Math.round(p.fuel)}%`, p.fuel / 100, p.fuel < 22);
-  gauge(ctx, 572, cy, 46, 'HULL', `${Math.round(p.hull)}%`, p.hull / 100, p.hull < 35);
-
-  // Big digital readouts: ALT, SPD, HDG, readable at a glance.
-  panel(ctx, 648, y + 18, 372, 92, 12, 'rgba(10,22,34,0.92)');
-  const cols = [
-    ['ALT', `${Math.max(0, Math.round(p.alt))}`, 'M'],
-    ['SPD', `${knots}`, 'KT'],
-    ['HDG', `${String(Math.round(headingDeg)).padStart(3, '0')}`, 'DEG'],
-  ];
-  cols.forEach(([label, value, unit], i) => {
-    const x = 648 + 22 + i * 124;
-    text(ctx, label, x, y + 44, 17, '#8fd8e8', 'left', 800);
-    text(ctx, value, x, y + 88, 40, '#ffffff', 'left', 800);
-    text(ctx, unit, x + ctx.measureText(value).width + 6, y + 88, 15, '#8fd8e8', 'left', 700);
-    if (i < 2) {
-      ctx.fillStyle = 'rgba(143,216,232,0.25)';
-      ctx.fillRect(x + 104, y + 30, 2, 68);
-    }
-  });
-
-  // Throttle lever in its slot.
-  const lx = 1096;
-  panel(ctx, lx - 34, y + 18, 150, 92, 12, 'rgba(10,22,34,0.92)');
-  text(ctx, 'THROTTLE', lx + 41, y + 40, 15, '#ffd98c', 'center', 800);
-  ctx.fillStyle = '#05090f';
-  ctx.beginPath();
-  ctx.roundRect(lx + 28, y + 50, 26, 48, 8);
-  ctx.fill();
-  const knobY = y + 92 - p.throttle * 38;
-  ctx.strokeStyle = '#c9a45c';
-  ctx.lineWidth = 5;
-  ctx.beginPath();
-  ctx.moveTo(lx + 41, y + 96);
-  ctx.lineTo(lx + 41, knobY);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.ellipse(lx + 41, knobY, 21, 11, 0, 0, Math.PI * 2);
-  const knob = ctx.createRadialGradient(lx + 34, knobY - 4, 2, lx + 41, knobY, 22);
-  knob.addColorStop(0, '#ff8a76');
-  knob.addColorStop(1, '#b02a1e');
-  ctx.fillStyle = knob;
-  ctx.fill();
-  text(ctx, `${Math.round(p.throttle * 100)}%`, lx + 96, y + 84, 24, '#ffffff', 'left', 800);
-}
-
-function drawCompassRibbon(ctx, G) {
+function drawCompassSlim(ctx, G) {
   const headingDeg = ((G.plane.heading * 180) / Math.PI % 360 + 360) % 360;
-  const x0 = 400;
-  const w = 480;
-  panel(ctx, x0, 14, w, 46, 12);
+  const cx = VIEW.w / 2;
   const names = { 0: 'N', 45: 'NE', 90: 'E', 135: 'SE', 180: 'S', 225: 'SW', 270: 'W', 315: 'NW' };
   ctx.save();
   ctx.beginPath();
-  ctx.roundRect(x0 + 4, 16, w - 8, 42, 10);
+  ctx.roundRect(cx - 230, 10, 460, 34, 17);
+  ctx.fillStyle = 'rgba(10,22,36,0.42)';
+  ctx.fill();
   ctx.clip();
-  for (let d = -75; d <= 75; d += 5) {
+  for (let d = -70; d <= 70; d += 5) {
     const deg = ((Math.round((headingDeg + d) / 5) * 5) % 360 + 360) % 360;
     const offset = ((deg - headingDeg + 540) % 360) - 180;
-    const x = x0 + w / 2 + offset * 3.1;
-    if (x < x0 + 8 || x > x0 + w - 8) continue;
-    const major = deg % 45 === 0;
-    ctx.strokeStyle = major ? '#ffd98c' : 'rgba(255,255,255,0.55)';
-    ctx.lineWidth = major ? 2.4 : 1.3;
-    ctx.beginPath();
-    ctx.moveTo(x, 48);
-    ctx.lineTo(x, major ? 36 : 42);
-    ctx.stroke();
-    if (names[deg]) text(ctx, names[deg], x, 33, 17, deg === 0 ? '#ff7a5e' : '#ffffff', 'center', 800);
-    else if (deg % 30 === 0) text(ctx, String(deg / 10), x, 33, 13, 'rgba(255,255,255,0.75)', 'center', 700);
+    const x = cx + offset * 3.2;
+    if (names[deg]) shadowText(ctx, names[deg], x, 33, 16, deg === 0 ? '#ff8a76' : '#ffffff', 'center', 800);
+    else {
+      ctx.fillStyle = 'rgba(255,255,255,0.65)';
+      ctx.fillRect(x - 1, 30, 2, deg % 30 === 0 ? 9 : 5);
+    }
   }
   ctx.restore();
-  // Centre marker and numeric heading.
   ctx.fillStyle = '#ffc21f';
   ctx.beginPath();
-  ctx.moveTo(x0 + w / 2 - 8, 14);
-  ctx.lineTo(x0 + w / 2 + 8, 14);
-  ctx.lineTo(x0 + w / 2, 26);
-  ctx.closePath();
+  ctx.moveTo(cx - 7, 8); ctx.lineTo(cx + 7, 8); ctx.lineTo(cx, 18); ctx.closePath();
   ctx.fill();
-  text(ctx, `${String(Math.round(headingDeg)).padStart(3, '0')} DEG`, x0 + w / 2, 78, 16, '#ffe9bd', 'center', 800);
 }
 
-function drawBannerAndScore(ctx, G) {
+function drawObjectiveTopLeft(ctx, G) {
   const st = G.state;
-  panel(ctx, 16, 14, 356, 92, 14);
-  text(ctx, `SORTIE ${st.sortie.id} - ${st.sortie.name.toUpperCase()}`, 34, 44, 19, '#ffd98c', 'left', 800);
+  shadowText(ctx, `SORTIE ${st.sortie.id} - ${st.sortie.name.toUpperCase()}`, 30, 42, 20, '#ffd98c', 'left', 800);
   const obj = objective(G);
-  const task = st.phase === 'approach'
-    ? 'Final approach: land on runway 36'
+  const task = st.phase === 'approach' ? 'Final approach: land on runway 36'
     : st.phase === 'landed' ? 'Sortie complete'
       : st.phase === 'crashed' ? 'Sortie lost'
         : `Thread ${obj.label.toLowerCase()} - ${Math.round(obj.dist)} m`;
-  text(ctx, task, 34, 72, 18, '#ffffff', 'left', 700);
-  // Ring pips.
+  shadowText(ctx, task, 30, 70, 19, '#ffffff', 'left', 700);
   G.world.rings.forEach((ring, i) => {
-    const x = 40 + i * 24;
+    const x = 38 + i * 24;
     ctx.beginPath();
     ctx.arc(x, 92, 8, 0, Math.PI * 2);
     ctx.fillStyle = ring.done ? '#3fe08a'
-      : i === st.ringIndex && st.phase === 'rings' ? '#ffc21f' : 'rgba(255,255,255,0.22)';
+      : i === st.ringIndex && st.phase === 'rings' ? '#ffc21f' : 'rgba(255,255,255,0.30)';
     ctx.fill();
-    if (ring.kind === 'fuel' && !ring.done) {
-      text(ctx, 'F', x, 96, 10, '#0c2c1c', 'center', 800);
-    }
+    ctx.strokeStyle = 'rgba(8,18,30,0.6)';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+    if (ring.kind === 'fuel' && !ring.done) text(ctx, 'F', x, 96, 10, '#0c2c1c', 'center', 800);
   });
+}
 
-  panel(ctx, 920, 14, 344, 92, 14);
-  text(ctx, 'SCORE', 944, 42, 15, '#8fd8e8', 'left', 800);
-  text(ctx, String(st.score), 944, 80, 36, '#ffffff', 'left', 800);
+function drawScoreTopRight(ctx, G) {
+  const st = G.state;
   const mins = Math.floor(st.time / 60);
   const secs = Math.floor(st.time % 60);
-  text(ctx, `${mins}:${String(secs).padStart(2, '0')}`, 1240, 44, 20, '#ffe9bd', 'right', 800);
+  shadowText(ctx, `${mins}:${String(secs).padStart(2, '0')}`, 1250, 40, 21, '#ffffff', 'right', 700);
+  shadowText(ctx, `$${st.score.toLocaleString('en-US')}`, 1250, 80, 40, '#7df0ae', 'right', 800);
   if (st.combo >= 2) {
     const pulse = 1 + Math.sin(G.state.time * 7) * 0.06;
-    text(ctx, `COMBO x${st.combo}`, 1240, 80, Math.round(26 * pulse), '#ffc21f', 'right', 800);
+    shadowText(ctx, `COMBO x${st.combo}`, 1250, 112, Math.round(25 * pulse), '#ffc21f', 'right', 800);
   } else {
-    text(ctx, `RINGS ${st.ringsHit}/${G.world.rings.length}`, 1240, 80, 19, '#cfe8f5', 'right', 800);
+    shadowText(ctx, `RINGS ${st.ringsHit}/${G.world.rings.length}`, 1250, 110, 18, '#ffffff', 'right', 700);
   }
 }
 
-function drawMinimap(ctx, G) {
-  const x = 1086;
-  const y = 122;
-  const s = 178;
-  panel(ctx, x, y, s, s, 14, 'rgba(12,34,52,0.82)');
-  const toMap = (wx, wy) => [
-    x + ((wx + 1500) / 3000) * s,
-    y + s - ((wy + 2000) / 4400) * s,
-  ];
+// Circular minimap, rotating with heading, plane centred. Fuel and hull
+// ride as arcs on the rim.
+function drawCircularMinimap(ctx, G) {
+  const cx = 118;
+  const cy = 586;
+  const r = 88;
+  const range = 3400; // metres across the dial
+  const scale = (r * 2) / range;
   ctx.save();
   ctx.beginPath();
-  ctx.roundRect(x + 3, y + 3, s - 6, s - 6, 12);
+  ctx.arc(cx, cy, r + 5, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(8,18,30,0.78)';
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
   ctx.clip();
-  ctx.fillStyle = 'rgba(24,90,120,0.85)';
-  ctx.fillRect(x, y, s, s);
+  ctx.fillStyle = '#0d4d73';
+  ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
+  const toMap = (wx, wy) => {
+    const dx = (wx - G.plane.x) * scale;
+    const dy = (wy - G.plane.y) * scale;
+    const c = Math.cos(-G.plane.heading);
+    const sn = Math.sin(-G.plane.heading);
+    return [cx + dx * c - dy * sn, cy - (dx * sn + dy * c)];
+  };
   for (const island of G.world.islands) {
     const [mx, my] = toMap(island.x, island.y);
     ctx.beginPath();
-    ctx.ellipse(mx, my, (island.rx / 3000) * s, (island.ry / 4400) * s, 0, 0, Math.PI * 2);
-    ctx.fillStyle = '#57a75a';
+    ctx.ellipse(mx, my, island.rx * scale, island.ry * scale, -G.plane.heading, 0, Math.PI * 2);
+    ctx.fillStyle = island.kind === 'village' ? '#8a9a5b' : '#3f9e4d';
     ctx.fill();
     ctx.strokeStyle = '#f2d492';
     ctx.lineWidth = 1.6;
     ctx.stroke();
   }
-  // Runway tick and drop zone.
+  // Town streets hint and village marker.
+  const [vx, vy] = toMap(G.world.dropZone.x, G.world.dropZone.y);
+  ctx.strokeStyle = '#ffb040';
+  ctx.lineWidth = 2.2;
+  ctx.beginPath(); ctx.arc(vx, vy, 8, 0, Math.PI * 2); ctx.stroke();
+  shadowText(ctx, 'VILLAGE', vx, vy - 13, 10, '#ffd98c', 'center', 800);
   const [rx, ry] = toMap(G.world.runway.x, -1510);
   ctx.fillStyle = '#ffffff';
-  ctx.fillRect(rx - 2, ry - 9, 4, 18);
-  const [dx, dy] = toMap(G.world.dropZone.x, G.world.dropZone.y);
-  ctx.strokeStyle = '#ffb040';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.arc(dx, dy, 8, 0, Math.PI * 2);
-  ctx.stroke();
-  // Route line through the rings, then the rings themselves.
-  ctx.strokeStyle = 'rgba(255,255,255,0.35)';
-  ctx.lineWidth = 1.6;
-  ctx.setLineDash([4, 4]);
-  ctx.beginPath();
+  ctx.save();
+  ctx.translate(rx, ry);
+  ctx.rotate(-G.plane.heading);
+  ctx.fillRect(-2, -10, 4, 20);
+  ctx.restore();
   G.world.rings.forEach((ring, i) => {
     const [mx, my] = toMap(ring.x, ring.y);
-    if (i === 0) ctx.moveTo(mx, my); else ctx.lineTo(mx, my);
-  });
-  ctx.stroke();
-  ctx.setLineDash([]);
-  // Rings: gold is next, green is fuel, faint are later.
-  G.world.rings.forEach((ring, i) => {
-    const [mx, my] = toMap(ring.x, ring.y);
+    if (Math.hypot(mx - cx, my - cy) > r - 6) return;
     ctx.beginPath();
     ctx.arc(mx, my, i === G.state.ringIndex && G.state.phase === 'rings' ? 6 : 4, 0, Math.PI * 2);
     ctx.fillStyle = ring.done ? 'rgba(63,224,138,0.5)'
       : ring.kind === 'fuel' ? '#3fe08a'
-        : i === G.state.ringIndex ? '#ffc21f' : 'rgba(255,255,255,0.65)';
+        : i === G.state.ringIndex ? '#ffc21f' : 'rgba(255,255,255,0.7)';
     ctx.fill();
   });
-  // Plane arrow.
-  const [px, py] = toMap(G.plane.x, G.plane.y);
-  ctx.save();
-  ctx.translate(px, py);
-  ctx.rotate(G.plane.heading);
+  // North tick on the rim.
+  const [nx, ny] = [cx + Math.sin(-G.plane.heading) * (r - 12), cy - Math.cos(-G.plane.heading) * (r - 12)];
+  shadowText(ctx, 'N', nx, ny + 5, 14, '#ffd98c', 'center', 800);
+  ctx.restore();
+  // Plane blip, always pointing up the dial.
   ctx.beginPath();
-  ctx.moveTo(0, -10);
-  ctx.lineTo(6, 8);
-  ctx.lineTo(0, 4);
-  ctx.lineTo(-6, 8);
+  ctx.moveTo(cx, cy - 11);
+  ctx.lineTo(cx + 7, cy + 9);
+  ctx.lineTo(cx, cy + 4);
+  ctx.lineTo(cx - 7, cy + 9);
   ctx.closePath();
   ctx.fillStyle = '#ff5040';
   ctx.fill();
   ctx.strokeStyle = '#ffffff';
-  ctx.lineWidth = 1.4;
+  ctx.lineWidth = 1.6;
   ctx.stroke();
-  ctx.restore();
-  ctx.restore();
-  text(ctx, 'ARCHIPELAGO', x + s / 2, y + s + 20, 13, '#cfe8f5', 'center', 800);
-  text(ctx, 'N', x + s - 16, y + 22, 15, '#ffd98c', 'center', 800);
+  // Rim arcs: fuel left, hull right.
+  const arc = (frac, colour, flip) => {
+    ctx.beginPath();
+    ctx.arc(cx, cy, r + 5, Math.PI * 0.5 + flip * 0.25, Math.PI * 0.5 + flip * (0.25 + clamp(frac, 0, 1) * 2.2), flip < 0);
+    ctx.strokeStyle = colour;
+    ctx.lineWidth = 5;
+    ctx.stroke();
+  };
+  arc(G.plane.fuel / 100, G.plane.fuel < 22 ? '#ff5a4e' : '#ffc21f', 1);
+  arc(G.plane.hull / 100, G.plane.hull < 35 ? '#ff5a4e' : '#3fe08a', -1);
+  shadowText(ctx, `FUEL ${Math.round(G.plane.fuel)}%`, cx - r - 2, cy + r + 20, 13, '#ffd98c', 'left', 800);
+  shadowText(ctx, `HULL ${Math.round(G.plane.hull)}%`, cx + r + 2, cy + r + 22, 13, '#7df0ae', 'right', 800);
+}
+
+const AREA_NAMES = {
+  home: 'Home Strip', lighthouse: 'Lighthouse Point', harbour: 'Harbour Town',
+  palm: 'Palm Hills', east: 'East Reach', west: 'West Hills', middle: 'Middle Island',
+  'far-east': 'Far East Palms', 'far-west': 'Far West Hills', 'far-north': 'North Palms',
+  speck: 'Speck Cay', speck2: 'Speck Cay East',
+};
+
+// Location title card bottom-right plus flight readouts, clean white type.
+function drawLocationCard(ctx, G) {
+  const p = G.plane;
+  let nearest = null;
+  let best = Infinity;
+  for (const island of G.world.islands) {
+    const d = Math.hypot(p.x - island.x, p.y - island.y);
+    if (d < best) { best = d; nearest = island; }
+  }
+  const area = best < 900 ? (AREA_NAMES[nearest.name] || 'The Archipelago') : 'Open Water';
+  const shade = ctx.createLinearGradient(860, 560, 1280, 720);
+  shade.addColorStop(0, 'rgba(8,18,30,0)');
+  shade.addColorStop(1, 'rgba(8,18,30,0.55)');
+  ctx.fillStyle = shade;
+  ctx.fillRect(860, 560, 420, 160);
+  shadowText(ctx, area, 1250, 648, 34, '#ffffff', 'right', 800);
+  shadowText(ctx, G.state.sortie.name, 1250, 676, 17, '#ffd98c', 'right', 700);
+  const knots = Math.round(p.speed * 1.94);
+  shadowText(ctx, `${knots} KT   ${Math.max(0, Math.round(p.alt))} M   THR ${Math.round(p.throttle * 100)}%`,
+    1250, 702, 17, '#ffffff', 'right', 700);
 }
 
 // Arrow and distance to the objective when it is off the nose.
@@ -422,15 +312,16 @@ function drawStallWarning(ctx, G) {
 
 // Full flying HUD.
 export function drawHud(ctx, G) {
-  drawCompassRibbon(ctx, G);
-  drawBannerAndScore(ctx, G);
-  drawMinimap(ctx, G);
+  drawCompassSlim(ctx, G);
+  drawObjectiveTopLeft(ctx, G);
+  drawScoreTopRight(ctx, G);
   drawObjectiveArrow(ctx, G);
   drawGlideDiamond(ctx, G);
   drawMessage(ctx, G);
   drawStallWarning(ctx, G);
-  drawInstrumentStrip(ctx, G);
-  if (G.muted) text(ctx, 'MUTED (M)', 34, 580, 15, 'rgba(255,255,255,0.75)', 'left', 800);
+  drawCircularMinimap(ctx, G);
+  drawLocationCard(ctx, G);
+  if (G.muted) shadowText(ctx, 'MUTED (M)', 30, 486, 15, 'rgba(255,255,255,0.85)', 'left', 800);
 }
 
 export function drawTitle(ctx, G) {
@@ -441,15 +332,16 @@ export function drawTitle(ctx, G) {
   ctx.fillStyle = shade;
   ctx.fillRect(0, 0, 780, VIEW.h);
 
-  text(ctx, 'TIDEWATER POST', 64, 108, 62, '#ffffff', 'left', 800);
-  ctx.fillStyle = '#ffc21f';
-  ctx.fillRect(66, 126, 300, 5);
-  text(ctx, 'Mail runs over a dawn archipelago.', 66, 162, 23, '#ffe9bd', 'left', 700);
-  text(ctx, 'Thread the rings, drop the parcel, land her home.', 66, 192, 19, 'rgba(255,255,255,0.88)', 'left', 600);
+  shadowText(ctx, 'TIDEWATER', 64, 96, 74, '#ffffff', 'left', 800);
+  shadowText(ctx, 'POST', 64, 166, 74, '#ffc21f', 'left', 800);
+  ctx.fillStyle = '#ff5040';
+  ctx.fillRect(66, 182, 340, 6);
+  shadowText(ctx, 'Mail runs over a sunlit archipelago.', 66, 218, 23, '#ffe9bd', 'left', 700);
+  shadowText(ctx, 'Thread the rings, drop the parcel, land her home.', 66, 246, 19, 'rgba(255,255,255,0.92)', 'left', 600);
 
   // Sortie select cards.
   SORTIES.forEach((sortie, i) => {
-    const y = 222 + i * 86;
+    const y = 268 + i * 80;
     const selected = G.state.sortie.id === sortie.id;
     panel(ctx, 64, y, 520, 74, 14, selected ? 'rgba(255,194,31,0.92)' : 'rgba(16,26,40,0.78)');
     text(ctx, `${sortie.id}`, 92, y + 50, 36, selected ? '#3a2a08' : '#ffc21f', 'center', 800);
@@ -459,7 +351,7 @@ export function drawTitle(ctx, G) {
   });
 
   // Controls.
-  const cy = 496;
+  const cy = 524;
   text(ctx, 'CONTROLS', 66, cy, 16, '#ffd98c', 'left', 800);
   CONTROLS.forEach(([key, what], i) => {
     const col = i % 2;
